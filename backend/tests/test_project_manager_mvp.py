@@ -93,3 +93,43 @@ def test_pm_stakeholder_pii_redaction() -> None:
     assert res.redactions_count == 2
     assert "[REDACTED_EMAIL]" in res.redacted_text
     assert "[REDACTED_PHONE]" in res.redacted_text
+
+
+async def test_pm_v11_github_sync_dedup_blockers_and_cycle_alert(tmp_path: Path) -> None:
+    async with _client(tmp_path) as client:
+        sync_payload = {
+            "repository": "adamblansett/platform-core",
+            "team_name": "Platform",
+            "issues": [
+                {
+                    "number": 101,
+                    "title": "Ship OAuth callback handler",
+                    "body": "Given valid OAuth code exchange.\nBlocked by #102",
+                    "assignee": "alice",
+                    "story_points": 5,
+                },
+                {
+                    "number": 102,
+                    "title": "Configure Secret Manager KMS bindings",
+                    "body": "Requires IAM secret accessor role.\nDepends on #101",
+                    "assignee": "bob",
+                    "story_points": 3,
+                },
+            ],
+        }
+        res = await client.post("/api/v1/backlog/sync/github", json=sync_payload)
+        assert res.status_code == 201
+        data = res.json()
+        assert data["synced"] == 2
+        assert data["skipped_duplicates"] == 0
+        assert data["dependencies_created"] == 2
+        assert data["has_cycle"] is True
+        assert "GH-101" in data["critical_blockers"]
+        assert "GH-102" in data["critical_blockers"]
+
+        res_dup = await client.post("/api/v1/backlog/sync/github", json=sync_payload)
+        assert res_dup.status_code == 201
+        dup_data = res_dup.json()
+        assert dup_data["synced"] == 0
+        assert dup_data["skipped_duplicates"] == 2
+        assert dup_data["dependencies_created"] == 0
