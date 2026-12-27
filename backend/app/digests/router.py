@@ -92,6 +92,7 @@ async def draft_digest(
 async def approve_digest(
     digest_id: str,
     payload: ApproveDigestIn,
+    request: Request,
     db: AsyncSession = Depends(get_db),
 ) -> DigestOut:
     """Grant explicit PM HITL sign-off for publishing an executive digest."""
@@ -113,11 +114,16 @@ async def approve_digest(
     )
     await db.commit()
     await db.refresh(digest)
+    request.app.state.telemetry.record_digest_approved()
     return DigestOut.model_validate(digest)
 
 
 @router.post("/{digest_id}/publish", response_model=DigestOut)
-async def publish_digest(digest_id: str, db: AsyncSession = Depends(get_db)) -> DigestOut:
+async def publish_digest(
+    digest_id: str,
+    request: Request,
+    db: AsyncSession = Depends(get_db),
+) -> DigestOut:
     """Publish executive status digest; blocks with HTTP 409 if HITL PM sign-off missing."""
     digest = (
         await db.execute(select(StakeholderDigest).where(StakeholderDigest.id == digest_id))
@@ -125,6 +131,7 @@ async def publish_digest(digest_id: str, db: AsyncSession = Depends(get_db)) -> 
     if digest is None:
         raise HTTPException(status_code=404, detail="Stakeholder digest not found")
     if digest.status != "approved" or not digest.approved_by:
+        request.app.state.telemetry.record_digest_blocked_409()
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
             detail=(
@@ -144,4 +151,5 @@ async def publish_digest(digest_id: str, db: AsyncSession = Depends(get_db)) -> 
     )
     await db.commit()
     await db.refresh(digest)
+    request.app.state.telemetry.record_digest_published()
     return DigestOut.model_validate(digest)

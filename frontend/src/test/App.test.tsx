@@ -13,7 +13,7 @@ function createMockFetch() {
         status: 'ok',
         service: 'ai-project-manager',
         app_name: 'AI Project & Program Manager',
-        version: '1.0.0',
+        version: '1.2.0',
         environment: 'test',
         llm_provider: 'mock',
       });

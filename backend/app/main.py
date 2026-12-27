@@ -8,17 +8,22 @@ from app.api.v1.router import api_v1_router
 from app.core.config import Settings, get_settings, validate_production_security
 from app.core.database import create_engine_and_sessionmaker, init_db
 from app.core.llm import LLMRouter
-from app.core.middleware import SecurityHeadersMiddleware
+from app.core.middleware import RateLimitMiddleware, SecurityHeadersMiddleware
 from app.core.seed import seed_demo_data
+from app.core.telemetry import PMTelemetry, PrometheusTelemetryMiddleware, metrics_router
+from app.workers.celery_app import configure_celery_eager
 
 
 def create_app(settings_override: Settings | None = None) -> FastAPI:
     """Construct and configure the FastAPI application."""
     cfg = settings_override or get_settings()
     validate_production_security(cfg)
+    if cfg.celery_task_always_eager:
+        configure_celery_eager(True)
 
     engine, session_factory = create_engine_and_sessionmaker(cfg.database_url)
     llm_router = LLMRouter(cfg)
+    telemetry = PMTelemetry()
 
     @asynccontextmanager
     async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
@@ -32,11 +37,11 @@ def create_app(settings_override: Settings | None = None) -> FastAPI:
 
     application = FastAPI(
         title=cfg.app_name,
-        version="1.0.0",
+        version=cfg.app_version,
         description=(
             "Open-source, self-hosted AI project and program manager for backlog hygiene "
             "linting, cross-team dependency risk analysis, P50/P85/P95 delivery forecasting, "
-            "and HITL-gated stakeholder status digests."
+            "HITL-gated stakeholder status digests, Celery Beat sweeps, and Prometheus metrics."
         ),
         lifespan=lifespan,
     )
@@ -44,6 +49,7 @@ def create_app(settings_override: Settings | None = None) -> FastAPI:
     application.state.engine = engine
     application.state.session_factory = session_factory
     application.state.llm_router = llm_router
+    application.state.telemetry = telemetry
 
     application.add_middleware(
         CORSMiddleware,
@@ -52,7 +58,11 @@ def create_app(settings_override: Settings | None = None) -> FastAPI:
         allow_methods=["*"],
         allow_headers=["*"],
     )
+    application.add_middleware(RateLimitMiddleware, settings=cfg)
     application.add_middleware(SecurityHeadersMiddleware, settings=cfg)
+    application.add_middleware(PrometheusTelemetryMiddleware, telemetry=telemetry)
+
+    application.include_router(metrics_router)
     application.include_router(api_v1_router, prefix=cfg.api_v1_prefix)
     return application
 

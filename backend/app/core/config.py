@@ -19,12 +19,22 @@ class Settings(BaseSettings):
     app_env: str = "development"
     app_name: str = "AI Project & Program Manager"
     app_slug: str = "ai-project-manager"
+    app_version: str = "1.2.0"
     api_v1_prefix: str = "/api/v1"
     log_level: str = "INFO"
     cors_origins: str = "http://localhost:5173,http://localhost:3000"
 
     database_url: str = "sqlite+aiosqlite:///./ai_project_manager.db"
     auto_seed_demo_data: bool = True
+
+    redis_url: str = "redis://127.0.0.1:6379/0"
+    celery_broker_url: str = ""
+    celery_result_backend: str = ""
+    celery_task_always_eager: bool = False
+
+    rate_limit_enabled: bool = True
+    rate_limit_requests_per_minute: int = 120
+    worker_admin_roles: str = "admin,pm_admin,program_manager,operator"
 
     llm_default_provider: Literal["mock", "ollama", "gemini"] = "mock"
     llm_fallback_providers: str = "ollama,gemini,mock"
@@ -44,6 +54,18 @@ class Settings(BaseSettings):
     @property
     def fallback_provider_list(self) -> list[str]:
         return [p.strip().lower() for p in self.llm_fallback_providers.split(",") if p.strip()]
+
+    @property
+    def resolved_celery_broker_url(self) -> str:
+        return self.celery_broker_url.strip() or self.redis_url
+
+    @property
+    def resolved_celery_result_backend(self) -> str:
+        return self.celery_result_backend.strip() or self.redis_url
+
+    @property
+    def allowed_worker_roles(self) -> set[str]:
+        return {r.strip().lower() for r in self.worker_admin_roles.split(",") if r.strip()}
 
 
 @lru_cache(maxsize=1)
