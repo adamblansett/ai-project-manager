@@ -307,7 +307,16 @@ export default function App() {
                 <div className="mt-2 flex gap-2">
                   <button
                     type="button"
-                    onClick={() => void pmApi.approveDigest(d.id, approverInput).then(refreshAll)}
+                    onClick={() =>
+                      void pmApi
+                        .approveDigest(d.id, approverInput)
+                        .then(async (res) => {
+                          setErrorMsg(null);
+                          setBanner(`Approved ${res.week_label} digest (${res.approved_by ?? approverInput})`);
+                          await refreshAll();
+                        })
+                        .catch((err) => setErrorMsg(err instanceof Error ? err.message : 'Approval failed'))
+                    }
                     className="rounded bg-slate-800 px-2.5 py-1 text-white"
                   >
                     Approve Digest
@@ -317,8 +326,15 @@ export default function App() {
                     onClick={() =>
                       void pmApi
                         .publishDigest(d.id)
-                        .then(refreshAll)
-                        .catch((err) => setErrorMsg(err instanceof Error ? err.message : 'Blocked'))
+                        .then(async (res) => {
+                          setErrorMsg(null);
+                          setBanner(`Published ${res.week_label} executive status digest`);
+                          await refreshAll();
+                        })
+                        .catch((err) => {
+                          setBanner(null);
+                          setErrorMsg(err instanceof Error ? err.message : 'Blocked');
+                        })
                     }
                     className="rounded bg-indigo-600 px-2.5 py-1 text-white"
                   >
